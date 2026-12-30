@@ -16,6 +16,25 @@ export function getAppToday(): Date {
   return parseIsoDate(APP_TODAY_ISO);
 }
 
+/**
+ * Returns a Date anchored to APP_TODAY_ISO's calendar date with the current
+ * wall-clock time-of-day, so audit events align with the simulated "today"
+ * while preserving exact chronological ordering.
+ */
+export function getAppNow(): Date {
+  const [year, month, day] = APP_TODAY_ISO.split("-").map(Number);
+  const now = new Date();
+  return new Date(
+    year,
+    month - 1,
+    day,
+    now.getHours(),
+    now.getMinutes(),
+    now.getSeconds(),
+    now.getMilliseconds()
+  );
+}
+
 export function isWeekend(date: Date): boolean {
   const day = date.getUTCDay();
   return day === 0 || day === 6;
