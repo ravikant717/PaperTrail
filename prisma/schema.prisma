@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../lib/generated/prisma"
@@ -10,4 +8,54 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum ServiceType {
+  POLICE_CERT
+  APOSTILLE
+  FINGERPRINT
+}
+
+enum OrderStage {
+  RECEIVED
+  DOCS_CHECKED
+  SUBMITTED
+  ISSUED
+  DELIVERED
+  ON_HOLD
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  reference    String      @unique
+  customerName String
+  email        String
+  service      ServiceType
+  receivedOn   DateTime    @db.Date
+  stage        OrderStage  @default(RECEIVED)
+  stageSince   DateTime    @db.Date
+  neededBy     DateTime?   @db.Date
+  heldFrom     OrderStage?
+  holdReason   String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  events OrderEvent[]
+
+  @@index([stage])
+  @@index([email])
+}
+
+model OrderEvent {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  action    String
+  fromStage OrderStage?
+  toStage   OrderStage
+  reason    String?
+  actorName String
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
 }
