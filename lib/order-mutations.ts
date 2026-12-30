@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
-import { getAppToday } from "./dates";
+import { getAppNow, getAppToday } from "./dates";
 import { enrichOrder, type OrderDTO } from "./orders-service";
 import {
   OrderRuleError,
@@ -70,6 +70,7 @@ export async function advanceOrder(
         fromStage,
         toStage,
         actorName: actor,
+        createdAt: getAppNow(),
       },
     });
 
@@ -118,6 +119,7 @@ export async function holdOrder(
         toStage,
         reason: cleanReason,
         actorName: actor,
+        createdAt: getAppNow(),
       },
     });
 
@@ -161,6 +163,7 @@ export async function releaseOrder(
         fromStage,
         toStage,
         actorName: actor,
+        createdAt: getAppNow(),
       },
     });
 
