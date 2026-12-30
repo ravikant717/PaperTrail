@@ -1,43 +1,77 @@
 # PaperTrail
 
-I built this order-tracking app for PaperTrail's operations team and customers using Next.js 16, TypeScript, Tailwind CSS v4, and Prisma 7 with PostgreSQL.
+Order-tracking app for PaperTrail's operations team and customers. Built with Next.js 16, TypeScript, Tailwind CSS v4, and Prisma 7 on PostgreSQL.
 
-## How to run and test
+## Screenshots
 
-After cloning, add your `DATABASE_URL` and `APP_TODAY="2027-01-11"` to `.env`, then run:
+| Operations Orders | Order Drawer & History |
+|:---:|:---:|
+| ![Orders](public/screenshots/orders.png) | ![Order Drawer](public/screenshots/order-drawer.png) |
+
+| 9 AM Top 10 Prioritisation | Customer Status Page |
+|:---:|:---:|
+| ![Prioritisation](public/screenshots/prioritisation.png) | ![Customer Track](public/screenshots/track.png) |
+
+---
+
+## How to run it (3 commands)
+
+After cloning, add `DATABASE_URL` and `APP_TODAY="2027-01-11"` to `.env`, then run:
 
 1. `pnpm install`
 2. `pnpm exec prisma db push --config prisma7.config.ts && pnpm run db:seed`
 3. `pnpm test && pnpm dev`
 
-## Choices I made on unclear rules and untidy data
+Open [http://localhost:3000](http://localhost:3000) for the operations dashboard (`/prioritisation` for the 9 AM Top 10 queue, `/track` for the customer status page).
 
-I wrote down the full list in [`ideas/assumptions.txt`](ideas/assumptions.txt), but the main calls I made were:
+---
 
-- **Single "today" date:** I put `APP_TODAY` in `.env` (with a fallback in `lib/config.ts`) and compute all due dates, late/at-risk flags, and new history timestamps from that one value instead of storing stale status flags in the database.
-- **Messy email (`PT-1003`):** `Mei.Tanaka@Example.com ` had mixed casing and a trailing space, so I trim and lowercase emails both when seeding and when a customer looks up their order.
-- **Saturday receipt (`PT-1006`):** Received on Saturday `2027-01-02`, so Day 1 starts on Monday `2027-01-04`.
-- **Possible duplicate (`PT-1007` & `PT-1008`):** Both are for Priya Nair on the same day, but they have separate references, so I kept both in the database instead of silently dropping one.
-- **Hold without a reason (`PT-1009`):** Imported as `ON_HOLD` with `holdReason: null`. I allowed `null` in the schema for imported data, while the API rejects any new hold that doesn't include a reason.
-- **Customer privacy on `/track`:** Customers only see their reference, service name, 5-step progress, estimated completion date, and a plain-English status message. Internal `Late`/`At Risk` labels, staff names, audit logs, and raw internal hold notes stay hidden.
+## What I found in the data (and the calls I made)
 
-## Part 2: Picking 10 orders at 9 AM
+I went through all 12 records in `data/orders.json` before writing the schema. A few things weren't clean:
 
-On the **Prioritisation** page (`/prioritisation`), `pickTopOrders` scores every open order and returns the top 10 with a short reason badge. Late orders sit at the top (ordered by how many working days overdue they are), followed by orders due today or within the next 2 working days, then orders with an urgent customer `neededBy` date. I also gave `ISSUED` orders a small boost since they only need final delivery to clear the queue, and pushed `ON_HOLD` orders down slightly compared to equally urgent active orders so the team doesn't spend morning time on blocked items unless they're already late and need chasing.
+- **`PT-1003` had a messy email (`"Mei.Tanaka@Example.com "`).** Mixed case plus a trailing space. If I stored it as-is, customer lookup would silently fail. I trim and lowercase emails in `prisma/seed.ts` and `/api/track`.
+- **`PT-1006` arrived on a Saturday (`2027-01-02`).** Following the rule that Day 1 is the first working day after receipt, Day 1 starts on Monday `2027-01-04` (giving a due date of Fri `2027-01-15`).
+- **`PT-1007` and `PT-1008` look like a duplicate.** Same customer (Priya Nair), same email, same `FINGERPRINT` service, same `receivedOn` (`2027-01-08`), and same `neededBy` (`2027-01-12`), under two references. I kept both in Postgres because `reference` is unique and a customer can legitimately submit two applications—dropping one silently felt riskier than showing both.
+- **`PT-1009` starts `ON_HOLD` with `holdReason: null`.** The brief says a reason is required to put an order on hold. So I allowed `holdReason` to be nullable in the database for imported/legacy rows, while `/api/orders/[id]/hold` strictly rejects any new hold without a non-empty reason.
+- **Stage naming:** `orders.json` uses `DOCS_CHECKED` for "Documents checked". I kept `DOCS_CHECKED` in the Prisma enum and mapped it to `"Docs checked"` (ops) and `"Documents checked"` (customer).
+- **Holds don't pause the SLA clock.** `PT-1009` is on hold and past its due date, so it still shows as `Late`.
+- **Single-source "today":** `APP_TODAY` lives in `.env` (fallback in `lib/config.ts`). I never store `isLate` or `isAtRisk` in the DB—every timing flag and new audit timestamp (`getAppNow()`) is derived from `APP_TODAY` on each request.
+- **What customers shouldn't see on `/track`:** Customers see only their reference, friendly service name, 5-step progress, estimated completion date, and a plain-English summary. Internal `Late`/`At Risk` labels, staff names, `OrderEvent` history, and raw internal `holdReason` notes are stripped server-side.
 
-One case where this picks badly is an order sitting in `SUBMITTED` waiting on an external authority like a police force—PaperTrail staff can't speed that up, yet its lateness score could push it ahead of a `RECEIVED` order they could actually move forward today.
+Full notes are in [`ideas/assumptions.txt`](ideas/assumptions.txt).
 
-Before building more, I'd ask the operations lead which stages are purely internal versus waiting on third parties, and whether `ON_HOLD` orders belong in a separate follow-up list instead of the main 9 AM queue.
+---
+
+## Part 2: "I start at 9 am with 40 open orders and time to work on 10. Which 10 should I pick?"
+
+On `/prioritisation`, `pickTopOrders` scores every open (non-delivered) order and returns the top 10 with a reason badge. Overdue orders rank highest (scaled by working days late), followed by orders due today or within 2 working days, then orders with an urgent `neededBy` date. `ISSUED` orders get a small boost as quick wins needing only delivery, while `ON_HOLD` orders are penalized relative to equally urgent active orders so staff don't burn morning capacity on customer-blocked items—unless they're already late and need chasing.
+
+One case where this picks badly: an order in `SUBMITTED` waiting on an external authority (like a police force) cannot be sped up by PaperTrail staff, yet a high lateness score could push it ahead of a `RECEIVED` order they could actually process today.
+
+Before building more, I'd ask the operations lead which stages are purely internal versus waiting on third parties, and whether `ON_HOLD` orders belong in a separate follow-up pass rather than the main 9 AM queue.
+
+---
 
 ## Tool that was new to me
 
-Prisma 7 was new to me—specifically the `prisma.config` setup and using the `@prisma/adapter-pg` driver adapter instead of the older built-in connection string flow. I learned it from the Prisma 7 docs and CLI prompts. One thing that tripped me up was `prisma migrate dev` failing with `P1001` against `db.prisma.io:5432` (shadow database / engine connection), whereas `prisma db push --config prisma7.config.ts` and `pg.Pool` worked right away.
+**Prisma 7** was new to me—specifically `prisma7.config.ts` and passing `@prisma/adapter-pg` + `pg.Pool` to `PrismaClient` instead of the older built-in engine URL flow. I learned it from the Prisma 7 docs and CLI output.
+
+One thing that confused me: `prisma migrate dev` kept failing with `P1001` against `db.prisma.io:5432` (likely the shadow database / engine connection), even though Node's `pg` driver connected fine. Switching to `prisma db push --config prisma7.config.ts` synced the schema immediately.
+
+---
 
 ## How I used AI
 
-I used an AI coding assistant to scaffold the Next.js routes, Prisma schema, UI components, and unit tests, and then reviewed and ran the checks myself. One thing it got wrong was using `export const dynamic = "force-dynamic"` in `app/page.tsx` when `cacheComponents: true` was enabled in `next.config.ts` (which broke the route until switched to `<Suspense>` + `connection()`), and it also initially wrote two date assertions in `tests/dates.test.ts` off by one working day before `pnpm test` caught them.
+I used an AI coding assistant to scaffold the Prisma schema, API routes, Next.js UI components, and unit tests, then checked the logic and ran the test suite myself.
+
+Two concrete things it got wrong that I had to fix:
+1. It added `export const dynamic = "force-dynamic"` to `app/page.tsx`, which broke Next.js 16 because `cacheComponents: true` is enabled in `next.config.ts`. We replaced it with a `<Suspense>` boundary + `await connection()`.
+2. Two date assertions in `tests/dates.test.ts` were off by one working day until `pnpm test` caught them (e.g., `PT-1001` received Thu `2026-12-24` is due Thu `2027-01-07`, not `2027-01-08`).
+
+---
 
 ## What's unfinished, what I'd do next, and time spent
 
-- **Unfinished / next:** I didn't add an "Add Order" form in the UI or API integration tests against a dedicated test database (the 15 automated tests cover the pure date math, transition rules, and prioritisation logic). Next, I'd add a subtle duplicate-order warning on `PT-1007`/`PT-1008` and end-to-end API tests.
-- **Time spent:** Roughly 2-3 hours total across design, setup, core features, Part 2, and testing.
+- **Unfinished / next:** There's no "Add Order" form in the UI yet, and the 15 automated tests (`tests/dates.test.ts`, `tests/order-rules.test.ts`, `tests/prioritise.test.ts`) test pure domain logic rather than hitting a live test database. With more time, I'd add **pagination** for larger order volumes, **mobile responsiveness** polish (such as card-style order rows on small screens), **site-wide error handling** (error boundaries and retry states), and an **analytics** page (SLA breach rates by service and average stage dwell times), alongside API integration tests and a duplicate-order warning for `PT-1007`/`PT-1008`.
+- **Time spent:** ~3 hours total (design, schema & DB setup, core ops + customer views, Part 2 ranking, tests, and cleanup).
