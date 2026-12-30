@@ -48,3 +48,6 @@ skills-lock.json
 next-env.d.ts
 
 /lib/generated/prisma
+
+.vercel
+.env*
