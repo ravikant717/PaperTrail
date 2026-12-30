@@ -19,6 +19,7 @@ import {
   TimingStatusBadge,
 } from "./status-badges";
 import { ThemeToggle } from "./theme-toggle";
+import { OrderDrawer } from "./order-drawer";
 
 type StatusFilter = "ALL" | "LATE" | "AT_RISK" | "LATE_OR_AT_RISK" | "ON_TRACK";
 
@@ -45,10 +46,32 @@ export function OrdersDashboard({
 }: {
   initialData: OrdersQueryResult;
 }) {
-  const [orders] = useState<OrderDTO[]>(initialData.orders);
+  const [orders, setOrders] = useState<OrderDTO[]>(initialData.orders);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<OrderStage | "ALL">("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+
+  const summary = useMemo(
+    () => ({
+      openCount: orders.filter((o) => o.stage !== "DELIVERED").length,
+      lateCount: orders.filter((o) => o.isLate).length,
+      atRiskCount: orders.filter((o) => o.isAtRisk).length,
+      onHoldCount: orders.filter((o) => o.stage === "ON_HOLD").length,
+    }),
+    [orders]
+  );
+
+  const selectedOrder = useMemo(
+    () => orders.find((o) => o.id === selectedOrderId) ?? null,
+    [orders, selectedOrderId]
+  );
+
+  function handleOrderUpdated(updated: OrderDTO) {
+    setOrders((prev) =>
+      prev.map((o) => (o.id === updated.id ? updated : o))
+    );
+  }
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -123,7 +146,7 @@ export function OrdersDashboard({
           <div>
             <p className="text-xs font-medium text-muted">Open Orders</p>
             <p className="text-2xl font-semibold tracking-tight">
-              {initialData.summary.openCount}
+              {summary.openCount}
             </p>
           </div>
         </button>
@@ -146,7 +169,7 @@ export function OrdersDashboard({
           <div>
             <p className="text-xs font-medium text-muted">Late</p>
             <p className="text-2xl font-semibold tracking-tight">
-              {initialData.summary.lateCount}
+              {summary.lateCount}
             </p>
           </div>
         </button>
@@ -169,7 +192,7 @@ export function OrdersDashboard({
           <div>
             <p className="text-xs font-medium text-muted">At Risk</p>
             <p className="text-2xl font-semibold tracking-tight">
-              {initialData.summary.atRiskCount}
+              {summary.atRiskCount}
             </p>
           </div>
         </button>
@@ -192,7 +215,7 @@ export function OrdersDashboard({
           <div>
             <p className="text-xs font-medium text-muted">On Hold</p>
             <p className="text-2xl font-semibold tracking-tight">
-              {initialData.summary.onHoldCount}
+              {summary.onHoldCount}
             </p>
           </div>
         </button>
@@ -284,7 +307,8 @@ export function OrdersDashboard({
                 filteredOrders.map((order) => (
                   <tr
                     key={order.id}
-                    className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-900/50"
+                    onClick={() => setSelectedOrderId(order.id)}
+                    className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 cursor-pointer"
                   >
                     <td className="py-3.5 pr-4 pl-5 font-mono text-xs font-semibold text-[#6C5CE7]">
                       {order.reference}
@@ -314,6 +338,10 @@ export function OrdersDashboard({
                     <td className="py-3.5 pr-5 pl-4 text-right">
                       <button
                         type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedOrderId(order.id);
+                        }}
                         aria-label={`Inspect ${order.reference}`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-slate-100 hover:text-foreground dark:hover:bg-zinc-800 cursor-pointer"
                       >
@@ -334,6 +362,15 @@ export function OrdersDashboard({
           <span>Working days: Mon–Fri (Day 1 = next working day)</span>
         </div>
       </div>
+
+      {selectedOrder && (
+        <OrderDrawer
+          key={selectedOrder.id}
+          order={selectedOrder}
+          onClose={() => setSelectedOrderId(null)}
+          onOrderUpdated={handleOrderUpdated}
+        />
+      )}
     </div>
   );
 }
