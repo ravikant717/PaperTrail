@@ -1,4 +1,4 @@
-# PaperTrail
+# PaperTrail - Document Order Tracker
 
 Order-tracking app for PaperTrail's operations team and customers. Built with Next.js 16, TypeScript, Tailwind CSS v4, and Prisma 7 on PostgreSQL.
 
