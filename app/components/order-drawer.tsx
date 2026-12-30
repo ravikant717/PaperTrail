@@ -33,11 +33,15 @@ const ACTOR_STORAGE_KEY = "papertrail_actor_name";
 function formatEventTitle(event: OrderEventDTO): string {
   switch (event.action) {
     case "STAGE_ADVANCED":
-      return `Moved to ${STAGE_LABELS[event.toStage]}`;
+      return event.fromStage
+        ? `${STAGE_LABELS[event.fromStage]} → ${STAGE_LABELS[event.toStage]}`
+        : `Moved to ${STAGE_LABELS[event.toStage]}`;
     case "PUT_ON_HOLD":
-      return "Put on hold";
+      return event.fromStage
+        ? `Put on hold (from ${STAGE_LABELS[event.fromStage]})`
+        : "Put on hold";
     case "RELEASED_FROM_HOLD":
-      return `Released to ${STAGE_LABELS[event.toStage]}`;
+      return `Released from hold → ${STAGE_LABELS[event.toStage]}`;
     case "IMPORTED":
       return `Imported (${STAGE_LABELS[event.toStage]})`;
     default:
