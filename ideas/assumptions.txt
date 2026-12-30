@@ -1,0 +1,34 @@
+PaperTrail — Assumptions, Untidy Data Decisions & Open Rules
+=============================================================
+
+1. Single-Source "Today" Date
+   - Today is fixed to Monday, 11 January 2027 ("2027-01-11") in one place:
+     lib/config.ts -> APP_TODAY_ISO (overridable via APP_TODAY / NEXT_PUBLIC_APP_TODAY).
+   - All due-date, late, at-risk, and stageSince calculations read from getAppToday().
+
+2. Untidy Sample Data (data/orders.json)
+   - PT-1003 (Mei Tanaka): Email "Mei.Tanaka@Example.com " has mixed casing and a
+     trailing space. Emails are trimmed and lowercased during seeding (prisma/seed.ts)
+     and during customer lookup (/api/track).
+   - PT-1006 (Tom Becker): receivedOn is "2027-01-02" (Saturday). Since Day 1 is the
+     first working day after receipt, Day 1 starts on Monday 2027-01-04.
+   - PT-1007 & PT-1008 (Priya Nair): Both have the same customerName, email, service
+     (FINGERPRINT), receivedOn (2027-01-08), stage (RECEIVED), and neededBy (2027-01-12),
+     but different references. Both are kept in the database (references are unique, and
+     a customer may legitimately have two separate applications).
+   - PT-1009 (Owen Clarke): Imported in stage ON_HOLD (heldFrom: DOCS_CHECKED) with
+     holdReason: null. The schema allows holdReason to be nullable for legacy/seed data,
+     while the API strictly requires a non-empty reason for all new holds.
+
+3. Open Business Rules
+   - Stage naming: orders.json uses "DOCS_CHECKED" for "Documents checked". The DB enum
+     uses DOCS_CHECKED and the UI displays "Docs checked" (ops) / "Documents checked" (customer).
+   - Holds & SLA clock: Putting an order on hold does not pause its SLA due date. An
+     on-hold order whose due date has passed (and is not DELIVERED) is still flagged Late.
+   - stageSince on mutations: Moving an order, putting it on hold, or releasing it updates
+     stageSince to getAppToday() so date calculations stay consistent with the simulated clock.
+   - Customer status privacy (/track): Customers see only their order reference, friendly
+     service name, 5-step progress, estimated completion date, and a plain-English summary.
+     Internal SLA flags (Late / At Risk), staff actor names, audit history, and raw internal
+     holdReason notes are hidden. Matching requires both reference and email and returns a
+     generic 404 message on mismatch so existence of references is not leaked.
